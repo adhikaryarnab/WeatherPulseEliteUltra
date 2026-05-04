@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WeatherPulse Elite Ultra | Global Travel & Safety Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+</head>
+
+<body class="
+    {% if weather and weather.live_weather %}
+        {% if   weather.live_weather.weathercode in [0,1]      %} sunny-bg
+        {% elif weather.live_weather.weathercode in [2,3]      %} cloudy-bg
+        {% elif weather.live_weather.weathercode in [45,48]    %} foggy-bg
+        {% elif weather.live_weather.weathercode in [51,61,71] %} rainy-bg
+        {% elif weather.live_weather.weathercode in [95,96,99] %} stormy-bg
+        {% else %} default-bg
+        {% endif %}
+    {% else %} default-bg
+    {% endif %}
+">
+
+<div class="container">
+
+    <!-- ══════════════ TOP BAR ══════════════ -->
+    <div class="top-bar">
+
+        <h2 class="header-title">
+            <div class="globe-container" id="globeBtn" title="View on map">
+                <img src="https://i.pinimg.com/originals/c8/ea/31/c8ea31d1fd180e7c7a97a140b3fbbc12.gif" alt="Globe">
+            </div>
+            WeatherPulse Elite Ultra
+        </h2>
+
+        <form method="POST" class="search-bar">
+            <input type="text" name="city" placeholder="Enter city…" autocomplete="off">
+            <button type="submit">Check Weather</button>
+        </form>
+
+        {% if weather %}
+        <div class="explore-btns">
+            <button class="explore-btn tourist"    id="btnTourist"    title="Nearby Tourist Places">🏛 Tourist</button>
+            <button class="explore-btn restaurant" id="btnRestaurant" title="Nearby Restaurants">🍽 Restaurants</button>
+            <button class="explore-btn health"     id="btnHealth"     title="Nearby Health Care">🏥 Health Care</button>
+        </div>
+        {% endif %}
+
+        <div class="current-date" id="liveDate"></div>
+    </div>
+
+
+    <!-- ══════════════ ERROR TOAST ══════════════ -->
+    {% if weather_error %}
+    <div class="city-toast city-toast-error" id="errorToast">
+        <span class="toast-icon">⚠️</span>
+        <span class="toast-msg">{{ weather_error }}</span>
+        <button class="toast-close" onclick="this.parentElement.remove()">✕</button>
+    </div>
+    {% endif %}
+
+    <!-- ══════════════ SPELL-CORRECTION BANNER ══════════════ -->
+    {% if weather and weather.corrected_from is defined %}
+    <div class="city-toast city-toast-info" id="correctionToast">
+        <span class="toast-icon">🔍</span>
+        <span class="toast-msg">
+            Showing results for <strong>{{ weather.city }}</strong>
+            (auto-corrected from "{{ weather.corrected_from }}")
+        </span>
+        <button class="toast-close" onclick="this.parentElement.remove()">✕</button>
+    </div>
+    {% endif %}
+
+    <!-- ══════════════ MAP MODAL ══════════════ -->
+    <div id="mapModal" class="modal">
+        <div class="modal-content">
+            <span class="close" id="closeMapBtn">&times;</span>
+            <h2 id="mapTitle">City Weather Map</h2>
+            <div id="cityMap"></div>
+            <div id="mapWeather"></div>
+        </div>
+    </div>
+
+
+    <!-- ══════════════ PLACES MODAL ══════════════ -->
+    <div id="placesModal" class="modal places-modal">
+        <div class="modal-content places-modal-content">
+            <div class="places-modal-header">
+                <h2 id="placesModalTitle">Nearby Places</h2>
+                <span class="close" id="closePlacesBtn">&times;</span>
+            </div>
+            <div class="places-loading" id="placesLoading">
+                <div class="spinner"></div>
+                <p>Searching nearby places…</p>
+            </div>
+            <div class="places-error" id="placesError" style="display:none;">
+                <p>⚠️ Could not fetch places. Please try again.</p>
+            </div>
+            <div class="places-results" id="placesResults" style="display:none;">
+                <div class="places-count" id="placesCount"></div>
+                <div class="places-cards"  id="placesCards"></div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- ══════════════ DASHBOARD ══════════════ -->
+    {% if weather %}
+    <div class="dashboard-grid">
+
+        <!-- ── COL 1 : Personal Assistant + News ── -->
+        <div class="left-column">
+
+            <div class="panel personal-assistant">
+                <div class="panel-header">Personal Assistant</div>
+                <div class="panel-body">
+
+                    <div class="temp-hero">{{ weather.temp }}<span class="deg">°C</span></div>
+
+                    <div class="aqi-line">
+                        <span class="aqi-icon">◈</span>
+                        Air Quality:&nbsp;<span class="aqi-value">{{ weather.air_quality }}</span>
+                    </div>
+
+                    <div class="panel-section-title"><span class="sec-icon">👕</span> What to Wear</div>
+                    {% if weather.clothing %}
+                        <ul class="bullet-list">
+                            {% for item in weather.clothing %}<li>{{ item }}</li>{% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="no-data">No suggestions available.</p>
+                    {% endif %}
+
+                    <div class="panel-section-title"><span class="sec-icon">🧳</span> Packing List</div>
+                    {% if weather.packing %}
+                        <ul class="bullet-list">
+                            {% for item in weather.packing %}<li>{{ item }}</li>{% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="no-data">No packing list available.</p>
+                    {% endif %}
+
+                </div>
+            </div><!-- /personal-assistant -->
+
+            <div class="news-panel">
+                <div class="news-header">📰 Current News Headlines</div>
+                <div class="news-feed">
+                    {% if weather.news %}
+                        {% for h in weather.news %}
+                        <div class="news-item">
+                            <span class="news-dot"></span>
+                            <span class="news-text">{{ h }}</span>
+                        </div>
+                        {% endfor %}
+                    {% else %}
+                        <p class="no-data" style="padding:10px 16px;">No headlines available.</p>
+                    {% endif %}
+                </div>
+            </div><!-- /news-panel -->
+
+        </div><!-- /left-column -->
+
+
+        <!-- ── COL 2 : Live Weather & Forecast ── -->
+        <div class="panel middle-panel">
+
+            <div class="panel-header middle-header">
+                <span>Live Weather &amp; Forecast</span>
+                <div class="date-range-bar">
+                    <label class="dr-label">From</label>
+                    <input type="date" id="drFrom" class="dr-input">
+                    <label class="dr-label">To</label>
+                    <input type="date" id="drTo"   class="dr-input">
+                    <button class="dr-btn"       id="drApplyBtn" title="Apply">⟳ Apply</button>
+                    <button class="dr-btn dr-reset" id="drResetBtn" title="Reset">✕</button>
+                </div>
+            </div>
+
+            <div class="panel-body">
+
+                <button class="satellite-btn" id="satMapBtn">
+                    <span class="sat-icon">🛰</span> VIEW LIVE WEATHER SATELLITE MAP
+                </button>
+
+                <div class="trend-heading">
+                    <span class="chart-icon">📈</span> Temperature Trend
+                    <span id="dateRangeLabel" class="dr-active-label"></span>
+                </div>
+
+                <!-- Plotly renders here -->
+                <div id="forecastChart" style="width:100%; min-height:280px;"></div>
+
+                <!-- Live weather animation -->
+                {% if weather.live_weather and not weather.live_weather.error %}
+                <div class="live-weather-row">
+                    <div class="live-meta">
+                        <div class="live-temp">{{ weather.live_weather.temperature }}°C</div>
+                        <div class="condition-code">
+                            {% if weather.live_weather.condition_label is defined %}
+                                {{ weather.live_weather.condition_label }}
+                            {% else %}
+                                Code: {{ weather.live_weather.weathercode }}
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="animation-container">
+                        {% if   weather.live_weather.weathercode in [0,1]      %}<div class="sun-animation"></div>
+                        {% elif weather.live_weather.weathercode in [2,3]      %}<div class="cloud-animation"></div>
+                        {% elif weather.live_weather.weathercode in [45,48]    %}<div class="fog-animation"></div>
+                        {% elif weather.live_weather.weathercode in [51,61,71] %}<div class="rain-animation"></div>
+                        {% elif weather.live_weather.weathercode in [95,96,99] %}<div class="storm-animation"></div>
+                        {% else %}<p class="no-data">—</p>
+                        {% endif %}
+                    </div>
+                </div>
+                {% else %}
+                <p class="no-data" style="margin-top:14px;">Live weather animations unavailable.</p>
+                {% endif %}
+
+                <!-- 7-day forecast list -->
+                {% if weather.forecast %}
+                <div class="forecast-section">
+                    <h3>Day Wise Forecast</h3>
+                    <ul class="fc-list">
+                        {% for day in weather.forecast %}
+                        <li class="fc-item {% if day.date == 'Predicted' %}fc-pred{% endif %}">
+                            <span class="fc-date">{{ day.date }}</span>
+                            <span class="fc-sep">—</span>
+                            <span class="fc-temp">{{ day.temp }}°C</span>
+                            <span class="fc-cond">{{ day.condition }}</span>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endif %}
+
+            </div>
+        </div><!-- /middle-panel -->
+
+
+        <!-- ── COL 3 : City Intelligence ── -->
+        <div class="panel city-intelligence">
+            <div class="panel-header">City Intelligence</div>
+            <div class="panel-body">
+
+                <div class="city-name-display">{{ weather.city }}</div>
+
+                <div class="stat-row"><span class="stat-icon">💨</span><span class="stat-label">Wind</span><span class="stat-value">{{ weather.wind }} m/s</span></div>
+                <div class="stat-row"><span class="stat-icon">💧</span><span class="stat-label">Humidity</span><span class="stat-value">{{ weather.humidity }}%</span></div>
+                <div class="stat-row"><span class="stat-icon">🔵</span><span class="stat-label">Pressure</span><span class="stat-value">{{ weather.pressure }} hPa</span></div>
+                <div class="stat-row"><span class="stat-icon">☁️</span><span class="stat-label">Condition</span><span class="stat-value">{{ weather.condition }}</span></div>
+                <div class="stat-row"><span class="stat-icon">🌡️</span><span class="stat-label">Temperature</span><span class="stat-value">{{ weather.temp }} °C</span></div>
+                <div class="stat-row"><span class="stat-icon">📉</span><span class="stat-label">Min Temp</span><span class="stat-value">{{ weather.min_temp }} °C</span></div>
+                <div class="stat-row"><span class="stat-icon">📈</span><span class="stat-label">Max Temp</span><span class="stat-value">{{ weather.max_temp }} °C</span></div>
+                <div class="stat-row"><span class="stat-icon">🌅</span><span class="stat-label">Sunrise</span><span class="stat-value">{{ weather.sunrise }}</span></div>
+                <div class="stat-row"><span class="stat-icon">🌇</span><span class="stat-label">Sunset</span><span class="stat-value">{{ weather.sunset }}</span></div>
+
+                <div class="panel-section-title"><span class="sec-icon">⚠️</span> Hazard Monitor</div>
+                <div class="hazard-box {% if weather.hazard|lower == 'clear' %}clear{% endif %}">
+                    <span class="hazard-label">Status:</span>
+                    <span class="hazard-status">{{ weather.hazard }}</span>
+                </div>
+
+                <div class="panel-section-title"><span class="sec-icon">📍</span> Nearby Places</div>
+                {% if weather.places %}
+                    <ul class="places-list">
+                        {% for place in weather.places %}<li>{{ place }}</li>{% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="no-data">No nearby places found.</p>
+                {% endif %}
+
+            </div>
+        </div><!-- /city-intelligence -->
+
+    </div><!-- /dashboard-grid -->
+
+    {% else %}
+    <div class="empty-state">
+        <div class="empty-icon">🌐</div>
+        <p>Enter a city above to load the weather dashboard.</p>
+    </div>
+    {% endif %}
+
+</div><!-- /container -->
+
+
+<!-- ══════════════════════════════════════════════════
+     CHAT WIDGET
+══════════════════════════════════════════════════ -->
+<div id="chatWidget">
+    <button class="chat-button" id="chatToggleBtn">💬 iChat</button>
+    <div id="chatPopup" class="chat-popup" style="display:none;">
+        <div class="chat-header">
+            <span>AI Chat</span>
+            <button class="close-chat" id="closeChatBtn">×</button>
+        </div>
+        <iframe src="https://core-chat-nine.vercel.app/" class="chat-iframe"></iframe>
+    </div>
+</div>
+
+
+<!-- ══════════════════════════════════════════════════
+     DATA BRIDGE — ALL Jinja expressions in ONE block.
+     No template tags anywhere after this point.
+══════════════════════════════════════════════════ -->
+<script>
+var APP = {
+    hasWeather: {{ 'true' if weather else 'false' }},
+    cityName:   {{ (weather.city      | tojson) if weather else '""' }},
+    cityLat:    {{ weather.lat         if weather else 0 }},
+    cityLon:    {{ weather.lon         if weather else 0 }},
+    temp:       {{ weather.temp        if weather else 0 }},
+    condition:  {{ (weather.condition  | tojson) if weather else '""' }},
+    forecast:   {{ (weather.forecast   | tojson) if weather else '[]' }}
+};
+</script>
+
+
+<!-- ══════════════════════════════════════════════════
+     LEAFLET (load once, here, before any map code)
+══════════════════════════════════════════════════ -->
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+
+<!-- ══════════════════════════════════════════════════
+     ALL APPLICATION JAVASCRIPT
+     No Jinja2 tags anywhere in this block.
+══════════════════════════════════════════════════ -->
+<script>
+/* ── Live date ── */
+document.getElementById('liveDate').textContent = new Date().toLocaleDateString('en-US',
+    {weekday:'long', year:'numeric', month:'short', day:'numeric'});
+
+
+/* ═══════════════════════════════
+   PLOTLY CHART + DATE RANGE
+═══════════════════════════════ */
+(function () {
+    if (!APP.hasWeather) return;
+
+    var ALL = APP.forecast;
+
+    var today  = new Date();
+    var maxDay = new Date(today);
+    maxDay.setDate(today.getDate() + 13);
+    var fmt = function(d) { return d.toISOString().split('T')[0]; };
+
+    var drFrom = document.getElementById('drFrom');
+    var drTo   = document.getElementById('drTo');
+    if (drFrom && drTo) {
+        drFrom.min = fmt(today); drFrom.max = fmt(maxDay); drFrom.value = fmt(today);
+        drTo.min   = fmt(today); drTo.max   = fmt(maxDay); drTo.value   = fmt(maxDay);
+    }
+
+    function buildChart(data) {
+        var dates = [], temps = [];
+        (data || []).forEach(function(f) {
+            if (f.date && f.temp !== null && f.temp !== undefined && !isNaN(Number(f.temp))) {
+                dates.push(f.date);
+                temps.push(Number(f.temp));
+            }
+        });
+
+        if (dates.length === 0) {
+            document.getElementById('forecastChart').innerHTML =
+                '<p style="color:#404a5a;padding:20px 0;">No data for this range.</p>';
+            return;
+        }
+
+        var regD=[], regT=[], predD=[], predT=[];
+        dates.forEach(function(d,i) {
+            if (d === 'Predicted') { predD.push(d); predT.push(temps[i]); }
+            else                   { regD.push(d);  regT.push(temps[i]);  }
+        });
+
+        var traces = [{
+            x:regD, y:regT, type:'scatter', mode:'lines+markers', name:'Forecast',
+            line:{color:'#1a9bff', width:2.5, shape:'spline'},
+            marker:{size:7, color:'#1a9bff', line:{color:'#0d1b2a', width:1.5}},
+            fill:'tozeroy', fillcolor:'rgba(26,155,255,0.08)',
+            hovertemplate:'<b>%{x}</b><br>🌡 %{y}°C<extra></extra>'
+        }];
+
+        if (predD.length > 0 && regD.length > 0) {
+            traces.push({
+                x:[regD[regD.length-1], predD[0]],
+                y:[regT[regT.length-1], predT[0]],
+                type:'scatter', mode:'lines+markers', name:'ML Prediction',
+                line:{color:'#ff4d5a', width:2, dash:'dot'},
+                marker:{size:[0,12], color:['rgba(0,0,0,0)','#ff4d5a'], symbol:['circle','star']},
+                hovertemplate:'<b>%{x}</b><br>🤖 ML: %{y}°C<extra></extra>'
+            });
+        }
+
+        var allT = temps;
+        Plotly.react('forecastChart', traces, {
+            title: false,
+            xaxis:{type:'category', tickangle:-35,
+                   tickfont:{color:'#7e9ab5',size:10},
+                   gridcolor:'rgba(255,255,255,0.04)', zeroline:false},
+            yaxis:{title:{text:'°C',font:{color:'#404a5a',size:11}},
+                   tickfont:{color:'#7e9ab5',size:10},
+                   gridcolor:'rgba(255,255,255,0.04)', zeroline:false,
+                   range:[Math.min.apply(null,allT)-3, Math.max.apply(null,allT)+3]},
+            paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(0,0,0,0)',
+            margin:{t:10,b:52,l:44,r:16},
+            font:{family:'Inter,sans-serif', color:'#7e9ab5'},
+            legend:{x:0,y:1, bgcolor:'rgba(0,0,0,0)', font:{color:'#7e9ab5',size:10}},
+            hovermode:'x unified',
+            hoverlabel:{bgcolor:'#1e2128', bordercolor:'#1a9bff',
+                        font:{color:'#dce6f0',size:12}}
+        }, {responsive:true, displayModeBar:false});
+    }
+
+    buildChart(ALL);   /* initial full draw */
+
+    var applyBtn = document.getElementById('drApplyBtn');
+    if (applyBtn) {
+        applyBtn.addEventListener('click', function() {
+            var from = drFrom.value, to = drTo.value;
+            if (!from || !to || from > to) { alert('Pick a valid date range.'); return; }
+            var filtered = ALL.filter(function(f) {
+                if (f.date_iso === 'predicted') return true;
+                return f.date_iso >= from && f.date_iso <= to;
+            });
+            buildChart(filtered);
+            var lbl = document.getElementById('dateRangeLabel');
+            if (lbl) { lbl.textContent = from + ' → ' + to; lbl.style.display = 'inline'; }
+        });
+    }
+
+    var resetBtn = document.getElementById('drResetBtn');
+    if (resetBtn) {
+        resetBtn.addEventListener('click', function() {
+            drFrom.value = fmt(today); drTo.value = fmt(maxDay);
+            buildChart(ALL);
+            var lbl = document.getElementById('dateRangeLabel');
+            if (lbl) { lbl.textContent = ''; lbl.style.display = 'none'; }
+        });
+    }
+})();
+
+
+/* ═══════════════════════════════
+   MAP MODAL
+═══════════════════════════════ */
+var _leafletMap = null;
+
+function showWeatherMap() {
+    if (!APP.hasWeather) { alert('Search for a city first.'); return; }
+
+    document.getElementById('mapModal').style.display = 'flex';
+    document.getElementById('mapTitle').innerText = APP.cityName + ' — Weather Map';
+
+    if (!_leafletMap) {
+        _leafletMap = L.map('cityMap').setView([APP.cityLat, APP.cityLon], 11);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+            {attribution:'© OpenStreetMap contributors'}).addTo(_leafletMap);
+        L.marker([APP.cityLat, APP.cityLon]).addTo(_leafletMap)
+            .bindPopup('<b>' + APP.cityName + '</b><br>' + APP.temp + '°C — ' + APP.condition)
+            .openPopup();
+    } else {
+        _leafletMap.invalidateSize();
+    }
+    document.getElementById('mapWeather').innerHTML =
+        '<b>Temperature:</b> ' + APP.temp + '°C &nbsp;|&nbsp; <b>Condition:</b> ' + APP.condition;
+}
+
+document.getElementById('globeBtn').addEventListener('click', showWeatherMap);
+
+var satBtn = document.getElementById('satMapBtn');
+if (satBtn) satBtn.addEventListener('click', showWeatherMap);
+
+document.getElementById('closeMapBtn').addEventListener('click', function() {
+    document.getElementById('mapModal').style.display = 'none';
+});
+document.getElementById('mapModal').addEventListener('click', function(e) {
+    if (e.target === this) this.style.display = 'none';
+});
+
+
+/* ═══════════════════════════════
+   PLACES MODAL
+═══════════════════════════════ */
+var CATEGORY_META = {
+    tourist:    {label:'🏛 Tourist Places'},
+    restaurant: {label:'🍽 Restaurants'},
+    health:     {label:'🏥 Health Care'}
+};
+
+function openPlacesModal(category) {
+    if (!APP.hasWeather) { alert('Search for a city first.'); return; }
+
+    var meta = CATEGORY_META[category] || CATEGORY_META.tourist;
+    document.getElementById('placesModalTitle').textContent = meta.label + ' near ' + APP.cityName;
+    document.getElementById('placesModal').style.display   = 'flex';
+    document.getElementById('placesLoading').style.display = 'flex';
+    document.getElementById('placesError').style.display   = 'none';
+    document.getElementById('placesResults').style.display = 'none';
+
+    fetch('/api/places?category=' + category + '&lat=' + APP.cityLat + '&lon=' + APP.cityLon)
+        .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function(data) {
+            document.getElementById('placesLoading').style.display = 'none';
+            var places = data.places || [];
+            if (places.length === 0) {
+                var e = document.getElementById('placesError');
+                e.style.display = 'block';
+                e.innerHTML = '<p>No places found nearby. Try a larger city.</p>';
+                return;
+            }
+            renderPlaces(places);
+            document.getElementById('placesResults').style.display = 'block';
+        })
+        .catch(function(err) {
+            console.error('[Places Error]', err);
+            document.getElementById('placesLoading').style.display = 'none';
+            document.getElementById('placesError').style.display   = 'block';
+        });
+}
+
+function renderPlaces(places) {
+    document.getElementById('placesCount').textContent = places.length + ' places found';
+    var cards = document.getElementById('placesCards');
+    cards.innerHTML = '';
+    places.forEach(function(p, i) {
+        var card = document.createElement('div');
+        card.className = 'place-card';
+        var addrHtml = p.address ? '<div class="place-address">📍 ' + p.address + '</div>' : '';
+        card.innerHTML =
+            '<div class="place-rank">' + (i+1) + '</div>' +
+            '<div class="place-info">' +
+                '<div class="place-name">' + p.name + '</div>' + addrHtml +
+                '<div class="place-travel">' +
+                    '<span class="travel-chip dist">📏 ' + p.dist_km + ' km</span>' +
+                    '<span class="travel-chip time">⏱ ' + p.eta + '</span>' +
+                '</div>' +
+                '<div class="place-vehicles">' + p.vehicles + '</div>' +
+            '</div>' +
+            '<a class="place-map-btn" target="_blank" ' +
+               'href="https://www.google.com/maps/dir/?api=1&destination=' + p.lat + ',' + p.lon + '">' +
+               '🗺 Maps</a>';
+        cards.appendChild(card);
+    });
+}
+
+document.getElementById('closePlacesBtn').addEventListener('click', function() {
+    document.getElementById('placesModal').style.display = 'none';
+});
+document.getElementById('placesModal').addEventListener('click', function(e) {
+    if (e.target === this) this.style.display = 'none';
+});
+
+var btnT = document.getElementById('btnTourist');
+var btnR = document.getElementById('btnRestaurant');
+var btnH = document.getElementById('btnHealth');
+if (btnT) btnT.addEventListener('click', function() { openPlacesModal('tourist');    });
+if (btnR) btnR.addEventListener('click', function() { openPlacesModal('restaurant'); });
+if (btnH) btnH.addEventListener('click', function() { openPlacesModal('health');     });
+
+
+/* ═══════════════════════════════
+   CHAT WIDGET
+═══════════════════════════════ */
+var chatToggle = document.getElementById('chatToggleBtn');
+var chatClose  = document.getElementById('closeChatBtn');
+var chatPopup  = document.getElementById('chatPopup');
+
+if (chatToggle) chatToggle.addEventListener('click', function() {
+    if (chatPopup.style.display === 'flex') {
+        chatPopup.style.display = 'none';
+    } else {
+        chatPopup.style.display = 'flex';
+        chatPopup.style.flexDirection = 'column';
+    }
+});
+if (chatClose) chatClose.addEventListener('click', function() {
+    chatPopup.style.display = 'none';
+});
+</script>
+
+</body>
+</html>
